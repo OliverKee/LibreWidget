@@ -9,13 +9,14 @@ public partial class LoginWindow : Window
     private readonly LibreLinkUpClient _client;
     private readonly CredentialStore _store;
 
-    public LoginWindow(LibreLinkUpClient client, CredentialStore store, string? email, string? message)
+    public LoginWindow(LibreLinkUpClient client, CredentialStore store, string? email, string? message, bool hideFromCapture)
     {
         InitializeComponent();
         _client = client;
         _store = store;
         EmailBox.Text = email ?? "";
         ShowError(message);
+        SourceInitialized += (_, _) => MainWindow.SetCaptureHidden(this, hideFromCapture);
         Loaded += (_, _) =>
         {
             Activate();

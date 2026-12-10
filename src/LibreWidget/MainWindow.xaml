@@ -25,6 +25,12 @@
     <Window.ContextMenu>
         <ContextMenu>
             <MenuItem x:Name="ExpandedItem" Header="Rozšírený režim" IsCheckable="True" Click="OnExpandedToggle" />
+            <MenuItem x:Name="ScaleMenu" Header="Veľkosť" />
+            <MenuItem x:Name="OpacityMenu" Header="Priehľadnosť" />
+            <Separator />
+            <MenuItem x:Name="FreeItem" Header="Neprichytávať k rohu" IsCheckable="True" Click="OnFreeToggle" />
+            <MenuItem x:Name="HideItem" Header="Skryť pri zdieľaní obrazovky" IsCheckable="True" Click="OnHideToggle" />
+            <MenuItem x:Name="AutostartItem" Header="Spustiť s Windowsom" IsCheckable="True" Click="OnAutostartToggle" />
             <Separator />
             <MenuItem Header="Odhlásiť" Click="OnSignOut" />
             <MenuItem Header="Zavrieť" Click="OnClose" />
@@ -32,6 +38,9 @@
     </Window.ContextMenu>
 
     <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="16" Padding="16,14,16,14">
+        <Border.LayoutTransform>
+            <ScaleTransform x:Name="CardScale" />
+        </Border.LayoutTransform>
         <StackPanel>
             <!-- Header -->
             <Grid>

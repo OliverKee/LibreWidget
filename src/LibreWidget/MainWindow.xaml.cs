@@ -1,12 +1,14 @@
-using System.IO;
+using System.Globalization;
 using System.Net.Http;
-using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace LibreWidget;
 
@@ -14,15 +16,17 @@ public partial class MainWindow : Window
 {
     private const double CompactWidth = 224;
     private const double ExpandedWidth = 320;
-    private const double ScreenMargin = 16;
+    private const double CornerMargin = 16;
+    // Title bars of maximized apps are up to 48 px tall (Teams, Office); the widget sits just below them.
+    private const double TopCornerMargin = 56;
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "LibreWidget";
     // Space right of the chart for the range labels, and below it for the time labels.
     private const double ChartLabelWidth = 26;
     private const double ChartAxisHeight = 16;
     private static readonly TimeSpan ChartSpan = TimeSpan.FromHours(3);
     private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RateLimitPause = TimeSpan.FromMinutes(5);
-    private static readonly string SettingsPath = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LibreWidget", "settings.json");
 
     private static readonly Brush Green = Frozen("#4ADE80");
     private static readonly Brush Red = Frozen("#FB7185");
@@ -43,15 +47,36 @@ public partial class MainWindow : Window
     private bool? _online;
     private bool _polling;
     private DateTimeOffset _nextPoll = DateTimeOffset.MinValue;
-    private bool _expanded;
+    private readonly string _settingsPath;
+    private WidgetSettings _settings;
+    // True while the widget changes size on purpose, so the resize is not also treated as the card growing.
+    // Starts true for the same reason: the first render sizes the card.
+    private bool _resizing = true;
 
     public MainWindow(string? demo = null)
     {
         InitializeComponent();
         _demo = demo;
-        RestoreSettings();
+        // The demo keeps its own settings, so trying it out does not move the real widget.
+        _settingsPath = demo is null ? WidgetSettings.DefaultPath : System.IO.Path.ChangeExtension(WidgetSettings.DefaultPath, ".demo.json");
+        _settings = WidgetSettings.Load(_settingsPath);
+        ApplySettings();
         _timer.Tick += async (_, _) => await TickAsync();
-        Loaded += (_, _) => KeepOnScreen();
+        SourceInitialized += (_, _) => SetCaptureHidden(this, _settings.HideFromCapture);
+        Loaded += (_, _) =>
+        {
+            UpdateLayout();
+            if (_settings.Left is null || _settings.Top is null)
+            {
+                SnapToCorner(ScreenCorner.BottomRight);
+            }
+            else if (!_settings.FreePlacement)
+            {
+                SnapToNearestCorner();
+            }
+            _resizing = false;
+        };
+        SizeChanged += OnSizeChanged;
         // Start once the widget is on screen, so the sign-in window opens above a visible widget.
         ContentRendered += async (_, _) =>
         {
@@ -153,7 +178,7 @@ public partial class MainWindow : Window
 
     private bool AskToSignIn(string? email, string? message)
     {
-        var login = new LoginWindow(_client, _store, email, message) { Owner = this };
+        var login = new LoginWindow(_client, _store, email, message, _settings.HideFromCapture) { Owner = this };
         if (login.ShowDialog() != true)
         {
             return false;
@@ -184,7 +209,7 @@ public partial class MainWindow : Window
         StatusText.Foreground = color;
         AgeText.Text = reading is null ? "" : GlucoseFormat.Age(now - reading.Time);
 
-        if (_expanded)
+        if (_settings.Expanded)
         {
             RenderExpanded(now, color);
         }
@@ -246,7 +271,7 @@ public partial class MainWindow : Window
             {
                 X1 = 0, X2 = width, Y1 = y, Y2 = y, Stroke = RangeLine, StrokeThickness = 1, StrokeDashArray = [4, 3],
             });
-            AddLabel(limit.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), width + 6, y - 7, alignRight: false);
+            AddLabel(limit.ToString("0.#", CultureInfo.InvariantCulture), width + 6, y - 7, alignRight: false);
         }
 
         // A label at each full hour, and "Teraz" at the right edge.
@@ -297,26 +322,170 @@ public partial class MainWindow : Window
         _ => Green,
     };
 
-    private void SetExpanded(bool expanded)
+    /// <summary>Applies the loaded settings to a window that is not shown yet.</summary>
+    private void ApplySettings()
     {
-        _expanded = expanded;
-        ExpandedItem.IsChecked = expanded;
-        ExpandedPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        Width = expanded ? ExpandedWidth : CompactWidth;
-        if (IsLoaded)
+        foreach (double scale in WidgetSettings.Scales)
         {
-            UpdateLayout();
-            KeepOnScreen();
-            Render();
+            ScaleMenu.Items.Add(ChoiceItem(scale, (_, _) => Resize(() => SetScale(scale))));
+        }
+        foreach (double opacity in WidgetSettings.Opacities)
+        {
+            OpacityMenu.Items.Add(ChoiceItem(opacity, (_, _) => SetOpacity(opacity)));
+        }
+        SetExpanded(_settings.Expanded);
+        SetScale(_settings.Scale);
+        SetOpacity(_settings.Opacity);
+        FreeItem.IsChecked = _settings.FreePlacement;
+        HideItem.IsChecked = _settings.HideFromCapture;
+        AutostartItem.IsChecked = IsAutostartOn();
+
+        // Rough spot for the first run; the exact corner is set once the window has a size.
+        Rect work = SystemParameters.WorkArea;
+        Left = _settings.Left ?? work.Right - Width - CornerMargin;
+        Top = _settings.Top ?? work.Bottom - 200;
+    }
+
+    private static MenuItem ChoiceItem(double value, RoutedEventHandler onClick)
+    {
+        var item = new MenuItem { Header = Math.Round(value * 100) + " %", IsCheckable = true, Tag = value };
+        item.Click += onClick;
+        return item;
+    }
+
+    private static void CheckChoice(MenuItem menu, double value)
+    {
+        foreach (MenuItem item in menu.Items)
+        {
+            item.IsChecked = Math.Abs((double)item.Tag - value) < 0.001;
         }
     }
 
-    /// <summary>Pulls the window back inside the work area after it grew or was restored off screen.</summary>
-    private void KeepOnScreen()
+    private void SetExpanded(bool expanded)
     {
-        Rect work = SystemParameters.WorkArea;
-        Left = Math.Max(work.Left + ScreenMargin, Math.Min(Left, work.Right - ActualWidth - ScreenMargin));
-        Top = Math.Max(work.Top + ScreenMargin, Math.Min(Top, work.Bottom - ActualHeight - ScreenMargin));
+        _settings = _settings with { Expanded = expanded };
+        ExpandedItem.IsChecked = expanded;
+        ExpandedPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        Width = (expanded ? ExpandedWidth : CompactWidth) * _settings.Scale;
+    }
+
+    private void SetScale(double scale)
+    {
+        _settings = _settings with { Scale = scale };
+        CardScale.ScaleX = scale;
+        CardScale.ScaleY = scale;
+        Width = (_settings.Expanded ? ExpandedWidth : CompactWidth) * scale;
+        CheckChoice(ScaleMenu, scale);
+    }
+
+    private void SetOpacity(double opacity)
+    {
+        _settings = _settings with { Opacity = opacity };
+        Opacity = opacity;
+        CheckChoice(OpacityMenu, opacity);
+        SaveSettings();
+    }
+
+    /// <summary>
+    /// Changes the size of the widget. The window then goes into the corner of its screen that it is nearest to or,
+    /// with free placement, keeps its own corner on that side where it was.
+    /// </summary>
+    private void Resize(Action change)
+    {
+        // Taken before the resize: the window keeps its top-left corner while it changes size.
+        ScreenCorner corner = TryGetScreenRects(out _, out PixelRect before, out PixelRect screen)
+            ? CornerPlacement.Nearest(before, screen)
+            : ScreenCorner.BottomRight;
+        bool wasResizing = _resizing;
+        _resizing = true;
+        change();
+        if (IsLoaded)
+        {
+            UpdateLayout();
+            if (_settings.FreePlacement)
+            {
+                KeepCorner(corner, before);
+            }
+            else
+            {
+                SnapToCorner(corner);
+            }
+            Render();
+        }
+        _resizing = wasResizing;
+        SaveSettings();
+    }
+
+    /// <summary>Moves the resized window so that its given corner is back where it was before the resize.</summary>
+    private void KeepCorner(ScreenCorner corner, PixelRect before)
+    {
+        if (!TryGetScreenRects(out IntPtr handle, out PixelRect window, out _))
+        {
+            return;
+        }
+        (int x, int y) = CornerPlacement.Anchored(corner, before, window.Width, window.Height);
+        SetWindowPos(handle, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+    }
+
+    /// <summary>Moves the window into the given corner of the work area of its screen.</summary>
+    private void SnapToCorner(ScreenCorner corner)
+    {
+        if (!TryGetScreenRects(out IntPtr handle, out PixelRect window, out PixelRect work))
+        {
+            return;
+        }
+        // Win32 pixels throughout: WPF's own units differ between screens with different scaling.
+        double scale = window.Width / Width;
+        (int x, int y) = CornerPlacement.Position(
+            corner, window.Width, window.Height, work, (int)Math.Round(CornerMargin * scale), (int)Math.Round(TopCornerMargin * scale));
+        SetWindowPos(handle, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+    }
+
+    private void SnapToNearestCorner()
+    {
+        if (TryGetScreenRects(out _, out PixelRect window, out PixelRect work))
+        {
+            SnapToCorner(CornerPlacement.Nearest(window, work));
+        }
+    }
+
+    // The card changes height when the sensor row comes and goes. Near a bottom corner it grows upwards, so a card
+    // sitting in that corner stays on screen.
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // The window has already grown downwards, so its top is still where it was.
+        if (IsLoaded && !_resizing && e.HeightChanged
+            && TryGetScreenRects(out _, out PixelRect window, out PixelRect work)
+            && CornerPlacement.IsBottom(CornerPlacement.Nearest(window, work)))
+        {
+            Top += e.PreviousSize.Height - e.NewSize.Height;
+        }
+    }
+
+    private bool TryGetScreenRects(out IntPtr handle, out PixelRect window, out PixelRect work)
+    {
+        window = default;
+        work = default;
+        handle = new WindowInteropHelper(this).Handle;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (handle == IntPtr.Zero || !GetWindowRect(handle, out NativeRect rect)
+            || !GetMonitorInfo(MonitorFromWindow(handle, MonitorDefaultToNearest), ref info))
+        {
+            return false;
+        }
+        window = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        work = new PixelRect(info.Work.Left, info.Work.Top, info.Work.Right, info.Work.Bottom);
+        return true;
+    }
+
+    /// <summary>Keeps a window out of screen sharing, recordings and screenshots, or lets it be captured again.</summary>
+    internal static void SetCaptureHidden(Window window, bool hidden)
+    {
+        IntPtr handle = new WindowInteropHelper(window).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            SetWindowDisplayAffinity(handle, hidden ? WdaExcludeFromCapture : WdaNone);
+        }
     }
 
     private void OnDrag(object sender, MouseButtonEventArgs e)
@@ -324,6 +493,11 @@ public partial class MainWindow : Window
         if (e.ClickCount == 1 && e.ButtonState == MouseButtonState.Pressed)
         {
             DragMove();
+            if (!_settings.FreePlacement)
+            {
+                SnapToNearestCorner();
+            }
+            SaveSettings();
         }
     }
 
@@ -331,11 +505,52 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton == MouseButton.Left)
         {
-            SetExpanded(!_expanded);
+            Resize(() => SetExpanded(!_settings.Expanded));
         }
     }
 
-    private void OnExpandedToggle(object sender, RoutedEventArgs e) => SetExpanded(ExpandedItem.IsChecked);
+    private void OnExpandedToggle(object sender, RoutedEventArgs e) => Resize(() => SetExpanded(ExpandedItem.IsChecked));
+
+    private void OnFreeToggle(object sender, RoutedEventArgs e)
+    {
+        _settings = _settings with { FreePlacement = FreeItem.IsChecked };
+        if (!_settings.FreePlacement)
+        {
+            SnapToNearestCorner();
+        }
+        SaveSettings();
+    }
+
+    private void OnHideToggle(object sender, RoutedEventArgs e)
+    {
+        _settings = _settings with { HideFromCapture = HideItem.IsChecked };
+        SetCaptureHidden(this, _settings.HideFromCapture);
+        SaveSettings();
+    }
+
+    private void OnAutostartToggle(object sender, RoutedEventArgs e)
+    {
+        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        if (key is null)
+        {
+            return;
+        }
+        if (AutostartItem.IsChecked && Environment.ProcessPath is { } exe)
+        {
+            key.SetValue(RunValue, $"\"{exe}\"");
+        }
+        else
+        {
+            key.DeleteValue(RunValue, throwOnMissingValue: false);
+        }
+        AutostartItem.IsChecked = IsAutostartOn();
+    }
+
+    private static bool IsAutostartOn()
+    {
+        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue(RunValue) is not null;
+    }
 
     private async void OnSignOut(object sender, RoutedEventArgs e)
     {
@@ -351,46 +566,55 @@ public partial class MainWindow : Window
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
-    private sealed record WindowSettings(double Left, double Top, bool Expanded = false);
-
-    private void RestoreSettings()
-    {
-        WindowSettings? saved = null;
-        try
-        {
-            saved = JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(SettingsPath));
-        }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-        {
-            // First run or a damaged file: start in the default place.
-        }
-
-        if (saved is null)
-        {
-            Rect work = SystemParameters.WorkArea;
-            Left = work.Right - CompactWidth - ScreenMargin;
-            Top = work.Bottom;
-        }
-        else
-        {
-            Left = saved.Left;
-            Top = saved.Top;
-        }
-        SetExpanded(saved?.Expanded ?? false);
-    }
-
     private void SaveSettings()
     {
-        try
+        // Before the window is shown its position is not final yet.
+        if (IsLoaded)
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new WindowSettings(Left, Top, _expanded)));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // The position is a convenience; losing it must not stop the widget from closing.
+            _settings = _settings with { Left = Left, Top = Top };
+            _settings.Save(_settingsPath);
         }
     }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint WdaNone = 0x00;
+    private const uint WdaExcludeFromCapture = 0x11;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
 
     private static GlucoseSnapshot DemoSnapshot(string kind)
     {
