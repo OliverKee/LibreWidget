@@ -26,7 +26,9 @@
         <ContextMenu>
             <MenuItem x:Name="CompactItem" Header="Kompaktný" IsCheckable="True" Click="OnCompactMode" />
             <MenuItem x:Name="ExpandedItem" Header="Rozšírený" IsCheckable="True" Click="OnExpandedMode" />
-            <MenuItem x:Name="TaskbarItem" Header="Taskbar" IsCheckable="True" Click="OnTaskbarMode" />
+            <MenuItem x:Name="HiddenItem" Header="Skryť kartu" IsCheckable="True" Click="OnHiddenMode" />
+            <Separator />
+            <MenuItem x:Name="TaskbarItem" Header="Zobraziť na taskbare" IsCheckable="True" Click="OnTaskbarToggle" />
             <Separator />
             <MenuItem x:Name="ScaleMenu" Header="Veľkosť" />
             <MenuItem x:Name="OpacityMenu" Header="Priehľadnosť" />

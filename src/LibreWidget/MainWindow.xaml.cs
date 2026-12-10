@@ -72,10 +72,14 @@ public partial class MainWindow : Window
         // Start once the widget is on screen, so the sign-in window opens above a visible widget.
         ContentRendered += (_, _) =>
         {
-            if (_settings.TaskbarMode)
+            if (_settings.ShowOnTaskbar)
+            {
+                SetTaskbar(true);
+            }
+            if (_settings.CardHidden)
             {
                 // The card was shown invisibly only to get a position; the reading lives on the taskbar.
-                EnterTaskbar();
+                Hide();
             }
             Start();
         };
@@ -221,11 +225,11 @@ public partial class MainWindow : Window
         SetText(view.Status, view.Color, StatusText, CompactStatusText);
         AgeText.Text = view.Age;
 
-        if (_settings.TaskbarMode)
+        if (_settings.ShowOnTaskbar)
         {
             _taskbar?.Update(view, _snapshot, now);
         }
-        else if (_settings.Expanded)
+        if (_settings.Expanded && !_settings.CardHidden)
         {
             RenderExpanded(now, view.Color);
         }
@@ -275,9 +279,9 @@ public partial class MainWindow : Window
         SetExpanded(_settings.Expanded);
         SetScale(_settings.Scale);
         SetOpacity(_settings.Opacity);
-        if (_settings.TaskbarMode)
+        if (_settings.CardHidden)
         {
-            // Started on the taskbar: the card must not flash on screen before it is hidden.
+            // Started without the card: it must not flash on screen before it is hidden.
             Opacity = 0;
         }
         FreeItem.IsChecked = _settings.FreePlacement;
@@ -317,41 +321,63 @@ public partial class MainWindow : Window
 
     private void CheckMode()
     {
-        CompactItem.IsChecked = !_settings.TaskbarMode && !_settings.Expanded;
-        ExpandedItem.IsChecked = !_settings.TaskbarMode && _settings.Expanded;
-        TaskbarItem.IsChecked = _settings.TaskbarMode;
+        CompactItem.IsChecked = !_settings.CardHidden && !_settings.Expanded;
+        ExpandedItem.IsChecked = !_settings.CardHidden && _settings.Expanded;
+        HiddenItem.IsChecked = _settings.CardHidden;
+        TaskbarItem.IsChecked = _settings.ShowOnTaskbar;
     }
 
-    /// <summary>Hides the card and shows only the reading on the taskbar.</summary>
-    private void EnterTaskbar()
+    /// <summary>Shows or hides the reading on the taskbar, independently of the card.</summary>
+    private void SetTaskbar(bool shown)
     {
-        _settings = _settings with { TaskbarMode = true };
-        CheckMode();
-        if (_taskbar is null)
+        _settings = _settings with { ShowOnTaskbar = shown };
+        if (shown)
         {
-            _taskbar = new TaskbarWindow { ContextMenu = ContextMenu };
-            _taskbar.SetCaptureHidden(_settings.HideFromCapture);
-            _taskbar.MouseDoubleClick += (_, e) =>
+            if (_taskbar is null)
             {
-                if (e.ChangedButton == MouseButton.Left)
+                _taskbar = new TaskbarWindow { ContextMenu = ContextMenu, Opacity = _settings.Opacity };
+                _taskbar.SetCaptureHidden(_settings.HideFromCapture);
+                _taskbar.MouseDoubleClick += (_, e) =>
                 {
-                    ShowCard(_settings.Expanded);
-                }
-            };
+                    if (e.ChangedButton == MouseButton.Left)
+                    {
+                        // Brings a hidden card back; otherwise switches it like a double-click on the card does.
+                        ShowCard(_settings.CardHidden ? _settings.Expanded : !_settings.Expanded);
+                    }
+                };
+            }
+            _taskbar.Show();
         }
-        _taskbar.Show();
-        Hide();
+        else
+        {
+            _taskbar?.Hide();
+            if (_settings.CardHidden)
+            {
+                // Something must stay on screen.
+                ShowCard(_settings.Expanded);
+                return;
+            }
+        }
+        CheckMode();
         Render();
         SaveSettings();
     }
 
-    /// <summary>Shows the compact or the expanded card, coming back from the taskbar if needed.</summary>
+    /// <summary>Takes the card off the screen and leaves only the reading on the taskbar.</summary>
+    private void HideCard()
+    {
+        _settings = _settings with { CardHidden = true };
+        Hide();
+        // Also turns the taskbar reading on when it was off, so that something stays on screen.
+        SetTaskbar(true);
+    }
+
+    /// <summary>Shows the compact or the expanded card, bringing it back if it was hidden.</summary>
     private void ShowCard(bool expanded)
     {
-        if (_settings.TaskbarMode)
+        if (_settings.CardHidden)
         {
-            _settings = _settings with { TaskbarMode = false };
-            _taskbar?.Hide();
+            _settings = _settings with { CardHidden = false };
             Opacity = _settings.Opacity;
             Show();
         }
@@ -506,7 +532,9 @@ public partial class MainWindow : Window
 
     private void OnExpandedMode(object sender, RoutedEventArgs e) => ShowCard(expanded: true);
 
-    private void OnTaskbarMode(object sender, RoutedEventArgs e) => EnterTaskbar();
+    private void OnHiddenMode(object sender, RoutedEventArgs e) => HideCard();
+
+    private void OnTaskbarToggle(object sender, RoutedEventArgs e) => SetTaskbar(TaskbarItem.IsChecked);
 
     private void OnFreeToggle(object sender, RoutedEventArgs e)
     {

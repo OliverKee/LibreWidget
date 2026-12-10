@@ -34,6 +34,42 @@ public sealed class WidgetSettingsTests : IDisposable
         Assert.Equal(1.0, settings.Opacity);
         Assert.False(settings.FreePlacement);
         Assert.True(settings.HideFromCapture);
+        Assert.False(settings.ShowOnTaskbar);
+        Assert.False(settings.CardHidden);
+    }
+
+    [Fact]
+    public void The_taskbar_reading_and_the_card_can_be_on_together()
+    {
+        WidgetSettings settings = LoadText("""{"ShowOnTaskbar":true,"Expanded":true}""");
+
+        Assert.True(settings.ShowOnTaskbar);
+        Assert.False(settings.CardHidden);
+        Assert.True(settings.Expanded);
+    }
+
+    [Fact]
+    public void The_old_taskbar_mode_becomes_the_taskbar_reading_without_the_card()
+    {
+        WidgetSettings settings = LoadText("""{"Left":120,"Top":340,"TaskbarMode":true}""");
+
+        Assert.True(settings.ShowOnTaskbar);
+        Assert.True(settings.CardHidden);
+        Assert.False(settings.TaskbarMode);
+    }
+
+    [Fact]
+    public void The_old_taskbar_mode_is_not_written_back()
+    {
+        LoadText("""{"TaskbarMode":true}""").Save(FilePath);
+
+        Assert.DoesNotContain("TaskbarMode", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void A_hidden_card_without_the_taskbar_reading_comes_back()
+    {
+        Assert.False(LoadText("""{"CardHidden":true}""").CardHidden);
     }
 
     [Fact]
@@ -42,6 +78,7 @@ public sealed class WidgetSettingsTests : IDisposable
         var settings = new WidgetSettings
         {
             Left = -1700, Top = 1460.5, Expanded = true, Scale = 1.25, Opacity = 0.7, FreePlacement = true, HideFromCapture = false,
+            ShowOnTaskbar = true, CardHidden = true,
         };
 
         settings.Save(FilePath);
