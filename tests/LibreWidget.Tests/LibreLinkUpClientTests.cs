@@ -182,12 +182,12 @@ public class LibreLinkUpClientTests
     public async Task Connections_list_the_people_who_share_their_sensor()
     {
         var handler = new FakeHandler().Answer(LoginOk).Answer(
-            """{"status":0,"data":[{"patientId":"p-1","firstName":"Jana","lastName":"Nováková"},{"firstName":"No","lastName":"Id"}]}""");
+            """{"status":0,"data":[{"patientId":"p-1","firstName":"Jane","lastName":"Doe"},{"firstName":"No","lastName":"Id"}]}""");
 
         LibreLinkUpClient client = await LoggedIn(handler);
 
         Connection connection = Assert.Single(await client.GetConnectionsAsync());
-        Assert.Equal(new Connection("p-1", "Jana Nováková"), connection);
+        Assert.Equal(new Connection("p-1", "Jane Doe"), connection);
     }
 
     [Fact]

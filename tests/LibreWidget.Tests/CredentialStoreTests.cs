@@ -21,18 +21,18 @@ public sealed class CredentialStoreTests : IDisposable
     {
         var store = new CredentialStore(FilePath);
 
-        store.Save(new Credentials("me@example.com", "s3cret-heslo"));
+        store.Save(new Credentials("me@example.com", "s3cret-password"));
 
-        Assert.Equal(new Credentials("me@example.com", "s3cret-heslo"), new CredentialStore(FilePath).Load());
+        Assert.Equal(new Credentials("me@example.com", "s3cret-password"), new CredentialStore(FilePath).Load());
     }
 
     [Fact]
     public void The_file_does_not_contain_the_password_or_the_email_in_clear()
     {
-        new CredentialStore(FilePath).Save(new Credentials("me@example.com", "s3cret-heslo"));
+        new CredentialStore(FilePath).Save(new Credentials("me@example.com", "s3cret-password"));
 
         string raw = Encoding.UTF8.GetString(File.ReadAllBytes(FilePath));
-        Assert.DoesNotContain("s3cret-heslo", raw);
+        Assert.DoesNotContain("s3cret-password", raw);
         Assert.DoesNotContain("me@example.com", raw);
     }
 
@@ -55,7 +55,7 @@ public sealed class CredentialStoreTests : IDisposable
     public void Clear_removes_the_saved_credentials()
     {
         var store = new CredentialStore(FilePath);
-        store.Save(new Credentials("me@example.com", "s3cret-heslo"));
+        store.Save(new Credentials("me@example.com", "s3cret-password"));
 
         store.Clear();
 

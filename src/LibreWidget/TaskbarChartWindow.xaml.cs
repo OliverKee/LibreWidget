@@ -9,7 +9,8 @@ public partial class TaskbarChartWindow : Window
     private static readonly TimeSpan ChartSpan = TimeSpan.FromHours(12);
 
     private GlucoseSnapshot? _snapshot;
-    private DateTimeOffset _now;
+    // Set from the start: the chart is drawn as soon as the window gets a size, possibly before the first update.
+    private DateTimeOffset _now = DateTimeOffset.Now;
     private Brush _color = Palette.Grey;
 
     public TaskbarChartWindow()
@@ -40,14 +41,14 @@ public partial class TaskbarChartWindow : Window
         BelowText.Text = Percent(GlucoseStats.SharePercent(readings, GlucoseState.Low));
         AboveText.Text = Percent(GlucoseStats.SharePercent(readings, GlucoseState.High));
 
-        string footer = "Posledných 12 hodín";
+        string footer = "Last 12 hours";
         if (snapshot?.SensorActivatedAt is { } activated && now >= activated)
         {
-            footer += $" · Senzor: deň {(int)(now - activated).TotalDays + 1}";
+            footer += $" · Sensor: day {(int)(now - activated).TotalDays + 1}";
         }
         if (snapshot?.Current is { } current)
         {
-            footer += $" · merané o {current.Time.ToLocalTime():H:mm}";
+            footer += $" · measured at {current.Time.ToLocalTime():H:mm}";
         }
         FooterText.Text = footer;
 

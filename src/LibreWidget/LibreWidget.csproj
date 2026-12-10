@@ -9,6 +9,7 @@
     <AssemblyName>LibreWidget</AssemblyName>
     <RootNamespace>LibreWidget</RootNamespace>
     <Version>0.1.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>

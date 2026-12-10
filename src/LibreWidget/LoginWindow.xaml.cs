@@ -27,19 +27,19 @@ public partial class LoginWindow : Window
     /// <summary>The person whose sensor is shown; set once sign-in succeeded.</summary>
     public string? PatientId { get; private set; }
 
-    /// <summary>Message for a failed sign-in or data request, in the language of the widget.</summary>
+    /// <summary>Message shown to the user for a failed sign-in or data request.</summary>
     public static string Describe(Exception error) => error switch
     {
-        LibreLinkUpException { Error: LibreLinkUpError.InvalidCredentials } => "Nesprávny e-mail alebo heslo.",
+        LibreLinkUpException { Error: LibreLinkUpError.InvalidCredentials } => "Wrong e-mail or password.",
         LibreLinkUpException { Error: LibreLinkUpError.ActionRequired } =>
-            "Účet najprv vyžaduje krok v aplikácii LibreLinkUp (potvrdenie podmienok alebo e-mailu). Otvor ju a skús to znova.",
-        LibreLinkUpException { Error: LibreLinkUpError.RateLimited } => "Priveľa pokusov. Skús to o pár minút.",
-        LibreLinkUpException e => $"LibreLinkUp odpovedal neočakávane. Skús to neskôr. ({e.Message})",
-        _ => "Nepodarilo sa spojiť s LibreLinkUp. Skontroluj pripojenie na internet.",
+            "The account first needs a step in the LibreLinkUp app (accepting the terms or confirming the e-mail). Open the app and try again.",
+        LibreLinkUpException { Error: LibreLinkUpError.RateLimited } => "Too many attempts. Try again in a few minutes.",
+        LibreLinkUpException e => $"LibreLinkUp gave an unexpected answer. Try again later. ({e.Message})",
+        _ => "Could not reach LibreLinkUp. Check your internet connection.",
     };
 
     public const string NoConnectionsMessage =
-        "Tomuto účtu nie je zdieľaný žiadny senzor. Pozvi ho v aplikácii LibreLink (Pripojené aplikácie → LibreLinkUp).";
+        "No sensor is shared with this account. Invite it in the LibreLink app (Connected Apps → LibreLinkUp).";
 
     private async void OnSubmit(object sender, RoutedEventArgs e)
     {
@@ -47,7 +47,7 @@ public partial class LoginWindow : Window
         string password = PasswordBox.Password;
         if (email.Length == 0 || password.Length == 0)
         {
-            ShowError("Zadaj e-mail aj heslo.");
+            ShowError("Enter both the e-mail and the password.");
             return;
         }
 

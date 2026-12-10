@@ -47,12 +47,12 @@ public class GlucoseFormatTests
     }
 
     [Theory]
-    [InlineData(-5, "Pred 0 s")]
-    [InlineData(42, "Pred 42 s")]
-    [InlineData(59, "Pred 59 s")]
-    [InlineData(60, "Pred 1 min")]
-    [InlineData(3599, "Pred 59 min")]
-    [InlineData(7300, "Pred 2 h")]
+    [InlineData(-5, "0 s ago")]
+    [InlineData(42, "42 s ago")]
+    [InlineData(59, "59 s ago")]
+    [InlineData(60, "1 min ago")]
+    [InlineData(3599, "59 min ago")]
+    [InlineData(7300, "2 h ago")]
     public void Age_uses_the_largest_whole_unit(int seconds, string expected)
     {
         Assert.Equal(expected, GlucoseFormat.Age(TimeSpan.FromSeconds(seconds)));

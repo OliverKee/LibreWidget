@@ -35,16 +35,16 @@ public static class GlucoseFormat
         _ => "IN RANGE",
     };
 
-    /// <summary>How long ago a reading was taken, e.g. "Pred 42 s".</summary>
+    /// <summary>How long ago a reading was taken, e.g. "42 s ago".</summary>
     public static string Age(TimeSpan age)
     {
         if (age < TimeSpan.Zero)
         {
             age = TimeSpan.Zero;
         }
-        return age.TotalSeconds < 60 ? $"Pred {(int)age.TotalSeconds} s"
-            : age.TotalMinutes < 60 ? $"Pred {(int)age.TotalMinutes} min"
-            : $"Pred {(int)age.TotalHours} h";
+        return age.TotalSeconds < 60 ? $"{(int)age.TotalSeconds} s ago"
+            : age.TotalMinutes < 60 ? $"{(int)age.TotalMinutes} min ago"
+            : $"{(int)age.TotalHours} h ago";
     }
 
     /// <summary>Whole days the sensor still has, counting a started day; null when its start is unknown.</summary>

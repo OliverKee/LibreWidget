@@ -212,7 +212,7 @@ public partial class MainWindow : Window
         ReadingView view = ReadingView.From(_snapshot, now);
 
         Brush dot = _online switch { true => Palette.Green, false => Palette.Red, null => Palette.Grey };
-        string? dotTip = _online == false ? "Bez spojenia s LibreLinkUp" : null;
+        string? dotTip = _online == false ? "No connection to LibreLinkUp" : null;
         foreach (Ellipse ellipse in new[] { ConnectionDot, CompactDot })
         {
             ellipse.Fill = dot;
@@ -254,7 +254,7 @@ public partial class MainWindow : Window
         SensorPanel.Visibility = daysLeft is null ? Visibility.Collapsed : Visibility.Visible;
         if (daysLeft is { } days)
         {
-            SensorText.Text = days == 1 ? "Zostáva 1 deň" : days is >= 2 and <= 4 ? $"Zostávajú {days} dni" : $"Zostáva {days} dní";
+            SensorText.Text = days == 1 ? "1 day left" : $"{days} days left";
             int used = GlucoseFormat.SensorLifetimeDays - days;
             SensorUsedColumn.Width = new GridLength(used, GridUnitType.Star);
             SensorLeftColumn.Width = new GridLength(days, GridUnitType.Star);
@@ -644,19 +644,21 @@ public partial class MainWindow : Window
 
     private static GlucoseSnapshot DemoSnapshot(string kind)
     {
-        (double value, double drift, Trend trend) = kind switch
+        // The current value, how many quarter hours it took to get there from an ordinary day, and the arrow.
+        (double value, int ramp, Trend trend) = kind switch
         {
-            "low" => (3.5, -6.0, Trend.FallingFast),
-            "high" => (14.2, 9.6, Trend.RisingFast),
-            _ => (6.8, 2.4, Trend.Stable),
+            "low" => (3.5, 10, Trend.FallingFast),
+            "high" => (14.2, 12, Trend.RisingFast),
+            _ => (6.8, 4, Trend.Stable),
         };
         DateTimeOffset now = DateTimeOffset.Now;
         var history = new List<GlucoseReading>();
         for (int i = 48; i >= 1; i--)
         {
-            // Three hours of drift towards the current value, with a wave that fades out at the end.
-            double mmol = value - drift * Math.Min(i, 12) / 12.0 + 0.6 * Math.Min(1, i / 8.0) * Math.Sin(i * 0.9);
-            history.Add(new GlucoseReading(now.AddMinutes(-15 * i).AddSeconds(-42), Math.Round(Math.Clamp(mmol, 2.5, 20), 1)));
+            // An ordinary day inside the range, blending into the current value over the last readings.
+            double ordinary = 6.2 + 1.1 * Math.Sin(i * 0.45) + 0.5 * Math.Sin(i * 0.17 + 1);
+            double mmol = value + (ordinary - value) * Math.Min(1.0, (double)i / ramp);
+            history.Add(new GlucoseReading(now.AddMinutes(-15 * i).AddSeconds(-42), Math.Round(mmol, 1)));
         }
         return new GlucoseSnapshot(new GlucoseReading(now.AddSeconds(-42), value, trend), history, now.AddDays(-6));
     }

@@ -24,21 +24,21 @@
 
     <Window.ContextMenu>
         <ContextMenu>
-            <MenuItem x:Name="CompactItem" Header="Kompaktný" IsCheckable="True" Click="OnCompactMode" />
-            <MenuItem x:Name="ExpandedItem" Header="Rozšírený" IsCheckable="True" Click="OnExpandedMode" />
-            <MenuItem x:Name="HiddenItem" Header="Skryť kartu" IsCheckable="True" Click="OnHiddenMode" />
+            <MenuItem x:Name="CompactItem" Header="Compact" IsCheckable="True" Click="OnCompactMode" />
+            <MenuItem x:Name="ExpandedItem" Header="Expanded" IsCheckable="True" Click="OnExpandedMode" />
+            <MenuItem x:Name="HiddenItem" Header="Hide card" IsCheckable="True" Click="OnHiddenMode" />
             <Separator />
-            <MenuItem x:Name="TaskbarItem" Header="Zobraziť na taskbare" IsCheckable="True" Click="OnTaskbarToggle" />
+            <MenuItem x:Name="TaskbarItem" Header="Show on taskbar" IsCheckable="True" Click="OnTaskbarToggle" />
             <Separator />
-            <MenuItem x:Name="ScaleMenu" Header="Veľkosť" />
-            <MenuItem x:Name="OpacityMenu" Header="Priehľadnosť" />
+            <MenuItem x:Name="ScaleMenu" Header="Size" />
+            <MenuItem x:Name="OpacityMenu" Header="Opacity" />
             <Separator />
-            <MenuItem x:Name="FreeItem" Header="Neprichytávať k rohu" IsCheckable="True" Click="OnFreeToggle" />
-            <MenuItem x:Name="HideItem" Header="Skryť pri zdieľaní obrazovky" IsCheckable="True" Click="OnHideToggle" />
-            <MenuItem x:Name="AutostartItem" Header="Spustiť s Windowsom" IsCheckable="True" Click="OnAutostartToggle" />
+            <MenuItem x:Name="FreeItem" Header="Don't snap to corner" IsCheckable="True" Click="OnFreeToggle" />
+            <MenuItem x:Name="HideItem" Header="Hide from screen sharing" IsCheckable="True" Click="OnHideToggle" />
+            <MenuItem x:Name="AutostartItem" Header="Start with Windows" IsCheckable="True" Click="OnAutostartToggle" />
             <Separator />
-            <MenuItem Header="Odhlásiť" Click="OnSignOut" />
-            <MenuItem Header="Zavrieť" Click="OnClose" />
+            <MenuItem Header="Sign out" Click="OnSignOut" />
+            <MenuItem Header="Close" Click="OnClose" />
         </ContextMenu>
     </Window.ContextMenu>
 
@@ -118,7 +118,7 @@
                         <TextBlock x:Name="TimeInRangeText" Text="--" Style="{StaticResource StatValue}" Foreground="#4ADE80" />
                     </StackPanel>
                     <StackPanel Grid.Column="1">
-                        <TextBlock Text="Priemer · 12 h" Style="{StaticResource StatLabel}" />
+                        <TextBlock Text="Average · 12 h" Style="{StaticResource StatLabel}" />
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="AverageText" Text="--" Style="{StaticResource StatValue}" />
                             <TextBlock Text="mmol/l" FontSize="11" Foreground="{StaticResource Muted}" Margin="5,0,0,2" VerticalAlignment="Bottom" />
@@ -130,7 +130,7 @@
                     <Grid>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE9D2;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
-                            <TextBlock Text="Senzor" FontSize="12" Foreground="#CBD5E1" Margin="8,0,0,0" />
+                            <TextBlock Text="Sensor" FontSize="12" Foreground="#CBD5E1" Margin="8,0,0,0" />
                         </StackPanel>
                         <TextBlock x:Name="SensorText" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" />
                     </Grid>

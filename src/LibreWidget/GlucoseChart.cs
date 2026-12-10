@@ -120,7 +120,7 @@ internal static class GlucoseChart
             AddLabel(canvas, limit.ToString("0.#", CultureInfo.InvariantCulture), width + 6, y - 7, alignRight: false);
         }
 
-        // A label at the chosen full hours, and "Teraz" at the right edge.
+        // A label at the chosen full hours, and "Now" at the right edge.
         var hour = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, 0, 0, start.Offset).AddHours(1);
         for (; hour < now; hour = hour.AddHours(1))
         {
@@ -129,7 +129,7 @@ internal static class GlucoseChart
                 AddLabel(canvas, hour.ToString("H:mm"), X(hour), height + 3, alignRight: false);
             }
         }
-        AddLabel(canvas, "Teraz", width, height + 3, alignRight: true);
+        AddLabel(canvas, "Now", width, height + 3, alignRight: true);
 
         if (points.Count == 0)
         {
