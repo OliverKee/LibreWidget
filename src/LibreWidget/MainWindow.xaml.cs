@@ -52,6 +52,8 @@ public partial class MainWindow : Window
     // True while the widget changes size on purpose, so the resize is not also treated as the card growing.
     // Starts true for the same reason: the first render sizes the card.
     private bool _resizing = true;
+    private TaskbarWindow? _taskbar;
+    private bool _started;
 
     public MainWindow(string? demo = null)
     {
@@ -78,12 +80,31 @@ public partial class MainWindow : Window
         };
         SizeChanged += OnSizeChanged;
         // Start once the widget is on screen, so the sign-in window opens above a visible widget.
-        ContentRendered += async (_, _) =>
+        ContentRendered += (_, _) =>
         {
-            _timer.Start();
-            await TickAsync();
+            if (_settings.TaskbarMode)
+            {
+                // The card was shown invisibly only to get a position; the reading lives on the taskbar.
+                EnterTaskbar();
+            }
+            Start();
         };
-        Closing += (_, _) => SaveSettings();
+        Closing += (_, _) =>
+        {
+            SaveSettings();
+            _taskbar?.Close();
+        };
+    }
+
+    private async void Start()
+    {
+        if (_started)
+        {
+            return;
+        }
+        _started = true;
+        _timer.Start();
+        await TickAsync();
     }
 
     private async Task TickAsync()
@@ -178,7 +199,11 @@ public partial class MainWindow : Window
 
     private bool AskToSignIn(string? email, string? message)
     {
-        var login = new LoginWindow(_client, _store, email, message, _settings.HideFromCapture) { Owner = this };
+        var login = new LoginWindow(_client, _store, email, message, _settings.HideFromCapture);
+        if (IsVisible)
+        {
+            login.Owner = this;
+        }
         if (login.ShowDialog() != true)
         {
             return false;
@@ -209,7 +234,12 @@ public partial class MainWindow : Window
         StatusText.Foreground = color;
         AgeText.Text = reading is null ? "" : GlucoseFormat.Age(now - reading.Time);
 
-        if (_settings.Expanded)
+        if (_settings.TaskbarMode)
+        {
+            string? toolTip = reading is null ? null : $"{StatusText.Text} · {DeltaText.Text} mmol/l · {AgeText.Text}";
+            _taskbar?.Update(ValueText.Text, ArrowText.Text, color, toolTip);
+        }
+        else if (_settings.Expanded)
         {
             RenderExpanded(now, color);
         }
@@ -336,6 +366,11 @@ public partial class MainWindow : Window
         SetExpanded(_settings.Expanded);
         SetScale(_settings.Scale);
         SetOpacity(_settings.Opacity);
+        if (_settings.TaskbarMode)
+        {
+            // Started on the taskbar: the card must not flash on screen before it is hidden.
+            Opacity = 0;
+        }
         FreeItem.IsChecked = _settings.FreePlacement;
         HideItem.IsChecked = _settings.HideFromCapture;
         AutostartItem.IsChecked = IsAutostartOn();
@@ -364,9 +399,52 @@ public partial class MainWindow : Window
     private void SetExpanded(bool expanded)
     {
         _settings = _settings with { Expanded = expanded };
-        ExpandedItem.IsChecked = expanded;
+        CheckMode();
         ExpandedPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         Width = (expanded ? ExpandedWidth : CompactWidth) * _settings.Scale;
+    }
+
+    private void CheckMode()
+    {
+        CompactItem.IsChecked = !_settings.TaskbarMode && !_settings.Expanded;
+        ExpandedItem.IsChecked = !_settings.TaskbarMode && _settings.Expanded;
+        TaskbarItem.IsChecked = _settings.TaskbarMode;
+    }
+
+    /// <summary>Hides the card and shows only the reading on the taskbar.</summary>
+    private void EnterTaskbar()
+    {
+        _settings = _settings with { TaskbarMode = true };
+        CheckMode();
+        if (_taskbar is null)
+        {
+            _taskbar = new TaskbarWindow { ContextMenu = ContextMenu };
+            _taskbar.SourceInitialized += (_, _) => SetCaptureHidden(_taskbar, _settings.HideFromCapture);
+            _taskbar.MouseDoubleClick += (_, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Left)
+                {
+                    ShowCard(_settings.Expanded);
+                }
+            };
+        }
+        _taskbar.Show();
+        Hide();
+        Render();
+        SaveSettings();
+    }
+
+    /// <summary>Shows the compact or the expanded card, coming back from the taskbar if needed.</summary>
+    private void ShowCard(bool expanded)
+    {
+        if (_settings.TaskbarMode)
+        {
+            _settings = _settings with { TaskbarMode = false };
+            _taskbar?.Hide();
+            Opacity = _settings.Opacity;
+            Show();
+        }
+        Resize(() => SetExpanded(expanded));
     }
 
     private void SetScale(double scale)
@@ -382,6 +460,10 @@ public partial class MainWindow : Window
     {
         _settings = _settings with { Opacity = opacity };
         Opacity = opacity;
+        if (_taskbar is not null)
+        {
+            _taskbar.Opacity = opacity;
+        }
         CheckChoice(OpacityMenu, opacity);
         SaveSettings();
     }
@@ -505,11 +587,15 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton == MouseButton.Left)
         {
-            Resize(() => SetExpanded(!_settings.Expanded));
+            ShowCard(!_settings.Expanded);
         }
     }
 
-    private void OnExpandedToggle(object sender, RoutedEventArgs e) => Resize(() => SetExpanded(ExpandedItem.IsChecked));
+    private void OnCompactMode(object sender, RoutedEventArgs e) => ShowCard(expanded: false);
+
+    private void OnExpandedMode(object sender, RoutedEventArgs e) => ShowCard(expanded: true);
+
+    private void OnTaskbarMode(object sender, RoutedEventArgs e) => EnterTaskbar();
 
     private void OnFreeToggle(object sender, RoutedEventArgs e)
     {
@@ -525,6 +611,10 @@ public partial class MainWindow : Window
     {
         _settings = _settings with { HideFromCapture = HideItem.IsChecked };
         SetCaptureHidden(this, _settings.HideFromCapture);
+        if (_taskbar is not null)
+        {
+            SetCaptureHidden(_taskbar, _settings.HideFromCapture);
+        }
         SaveSettings();
     }
 

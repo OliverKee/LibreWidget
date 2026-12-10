@@ -24,7 +24,10 @@
 
     <Window.ContextMenu>
         <ContextMenu>
-            <MenuItem x:Name="ExpandedItem" Header="Rozšírený režim" IsCheckable="True" Click="OnExpandedToggle" />
+            <MenuItem x:Name="CompactItem" Header="Kompaktný" IsCheckable="True" Click="OnCompactMode" />
+            <MenuItem x:Name="ExpandedItem" Header="Rozšírený" IsCheckable="True" Click="OnExpandedMode" />
+            <MenuItem x:Name="TaskbarItem" Header="Taskbar" IsCheckable="True" Click="OnTaskbarMode" />
+            <Separator />
             <MenuItem x:Name="ScaleMenu" Header="Veľkosť" />
             <MenuItem x:Name="OpacityMenu" Header="Priehľadnosť" />
             <Separator />

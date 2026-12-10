@@ -21,6 +21,8 @@ public sealed record WidgetSettings
     public double? Left { get; init; }
     public double? Top { get; init; }
     public bool Expanded { get; init; }
+    /// <summary>Show only the reading on the taskbar; <see cref="Expanded"/> then says which card to return to.</summary>
+    public bool TaskbarMode { get; init; }
     public double Scale { get; init; } = 1.0;
     public double Opacity { get; init; } = 1.0;
     /// <summary>Off: the widget snaps to the nearest screen corner. On: it stays where it is dropped.</summary>
