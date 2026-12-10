@@ -40,6 +40,32 @@ public class TaskbarPlacementTests
         Assert.Equal((-488, 2472), TaskbarPlacement.Position(taskbar, area, 80, 30, 8));
     }
 
+    [Fact]
+    public void The_chart_opens_above_the_reading_centred_on_it()
+    {
+        var reading = new PixelRect(1000, 1104, 1066, 1139);
+
+        Assert.Equal((1033 - 275, 1104 - 400 - 10), TaskbarPlacement.ChartPosition(reading, 550, 400, Screen, 10));
+    }
+
+    [Fact]
+    public void The_chart_stays_on_the_screen_when_the_reading_is_near_its_edge()
+    {
+        var nearRight = new PixelRect(1960, 1104, 2026, 1139);
+        var nearLeft = new PixelRect(4, 1104, 70, 1139);
+
+        Assert.Equal(2048 - 550 - 10, TaskbarPlacement.ChartPosition(nearRight, 550, 400, Screen, 10).X);
+        Assert.Equal(10, TaskbarPlacement.ChartPosition(nearLeft, 550, 400, Screen, 10).X);
+    }
+
+    [Fact]
+    public void The_chart_opens_below_a_reading_on_a_taskbar_at_the_top()
+    {
+        var reading = new PixelRect(1000, 12, 1066, 47);
+
+        Assert.Equal(47 + 10, TaskbarPlacement.ChartPosition(reading, 550, 400, Screen, 10).Y);
+    }
+
     [Theory]
     [InlineData(0, 0, 2048, 1152, true)]
     [InlineData(-8, -8, 2056, 1160, true)]

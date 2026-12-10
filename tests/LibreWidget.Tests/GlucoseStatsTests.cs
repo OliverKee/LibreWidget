@@ -52,6 +52,25 @@ public class GlucoseStatsTests
     }
 
     [Fact]
+    public void Shares_below_in_and_above_the_range_are_counted_separately()
+    {
+        GlucoseReading[] readings = [At(60, 3.5), At(45, 5.0), At(30, 7.0), At(15, 9.9), At(10, 10.0), At(5, 12.0), At(0, 17.8)];
+
+        Assert.Equal(14, GlucoseStats.SharePercent(readings, GlucoseState.Low));
+        Assert.Equal(57, GlucoseStats.SharePercent(readings, GlucoseState.InRange));
+        Assert.Equal(29, GlucoseStats.SharePercent(readings, GlucoseState.High));
+    }
+
+    [Fact]
+    public void Minimum_and_maximum_are_the_extreme_readings()
+    {
+        GlucoseReading[] readings = [At(30, 6.8), At(15, 3.9), At(0, 17.8)];
+
+        Assert.Equal(3.9, GlucoseStats.Min(readings));
+        Assert.Equal(17.8, GlucoseStats.Max(readings));
+    }
+
+    [Fact]
     public void Average_is_rounded_to_one_decimal()
     {
         Assert.Equal(7.2, GlucoseStats.Average([At(30, 6.8), At(15, 7.1), At(0, 7.6)]));
@@ -62,6 +81,9 @@ public class GlucoseStatsTests
     {
         Assert.Null(GlucoseStats.TimeInRangePercent([]));
         Assert.Null(GlucoseStats.Average([]));
+        Assert.Null(GlucoseStats.SharePercent([], GlucoseState.Low));
+        Assert.Null(GlucoseStats.Min([]));
+        Assert.Null(GlucoseStats.Max([]));
     }
 
     [Theory]

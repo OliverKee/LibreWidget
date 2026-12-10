@@ -29,15 +29,29 @@ public static class GlucoseStats
 
     /// <summary>Share of readings inside the range, in whole percent; null without readings.</summary>
     public static int? TimeInRangePercent(
-        IReadOnlyCollection<GlucoseReading> readings, double low = DefaultLow, double high = DefaultHigh)
+        IReadOnlyCollection<GlucoseReading> readings, double low = DefaultLow, double high = DefaultHigh) =>
+        SharePercent(readings, GlucoseState.InRange, low, high);
+
+    /// <summary>
+    /// Share of readings in the given state, in whole percent; null without readings. Each state is rounded on its
+    /// own, so the three shares can add up to 99 or 101.
+    /// </summary>
+    public static int? SharePercent(
+        IReadOnlyCollection<GlucoseReading> readings, GlucoseState state, double low = DefaultLow, double high = DefaultHigh)
     {
         if (readings.Count == 0)
         {
             return null;
         }
-        int inRange = readings.Count(r => Classify(r.Mmol, low, high) == GlucoseState.InRange);
-        return (int)Math.Round(100.0 * inRange / readings.Count);
+        int matching = readings.Count(r => Classify(r.Mmol, low, high) == state);
+        return (int)Math.Round(100.0 * matching / readings.Count);
     }
+
+    public static double? Min(IReadOnlyCollection<GlucoseReading> readings) =>
+        readings.Count == 0 ? null : readings.Min(r => r.Mmol);
+
+    public static double? Max(IReadOnlyCollection<GlucoseReading> readings) =>
+        readings.Count == 0 ? null : readings.Max(r => r.Mmol);
 
     public static double? Average(IReadOnlyCollection<GlucoseReading> readings) =>
         readings.Count == 0 ? null : Math.Round(readings.Average(r => r.Mmol), 1);

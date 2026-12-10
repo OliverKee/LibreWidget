@@ -20,6 +20,18 @@ public static class TaskbarPlacement
         return (taskbar.Left + (taskbar.Width - width) / 2, bottom - height - gap);
     }
 
+    /// <summary>
+    /// Top-left position of the chart panel: centred on the reading and above it, or below it when there is no
+    /// room above (a taskbar at the top). It never leaves the screen sideways.
+    /// </summary>
+    public static (int X, int Y) ChartPosition(PixelRect reading, int width, int height, PixelRect screen, int gap)
+    {
+        int x = reading.Left + (reading.Width - width) / 2;
+        x = Math.Max(screen.Left + gap, Math.Min(x, screen.Right - width - gap));
+        int above = reading.Top - height - gap;
+        return (x, above >= screen.Top ? above : reading.Bottom + gap);
+    }
+
     /// <summary>True when a window fills the whole screen, as a full-screen video or game does.</summary>
     public static bool CoversScreen(PixelRect window, PixelRect screen) =>
         window.Left <= screen.Left && window.Top <= screen.Top && window.Right >= screen.Right && window.Bottom >= screen.Bottom;

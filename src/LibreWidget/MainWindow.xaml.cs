@@ -14,27 +14,17 @@ namespace LibreWidget;
 
 public partial class MainWindow : Window
 {
-    private const double CompactWidth = 224;
+    private const double CompactWidth = 160;
     private const double ExpandedWidth = 320;
     private const double CornerMargin = 16;
     // Title bars of maximized apps are up to 48 px tall (Teams, Office); the widget sits just below them.
     private const double TopCornerMargin = 56;
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "LibreWidget";
-    // Space right of the chart for the range labels, and below it for the time labels.
-    private const double ChartLabelWidth = 26;
-    private const double ChartAxisHeight = 16;
     private static readonly TimeSpan ChartSpan = TimeSpan.FromHours(3);
     private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RateLimitPause = TimeSpan.FromMinutes(5);
 
-    private static readonly Brush Green = Frozen("#4ADE80");
-    private static readonly Brush Red = Frozen("#FB7185");
-    private static readonly Brush Yellow = Frozen("#FBBF24");
-    private static readonly Brush Grey = Frozen("#64748B");
-    private static readonly Brush Muted = Frozen("#94A3B8");
-    private static readonly Brush RangeFill = Frozen("#1F4ADE80");
-    private static readonly Brush RangeLine = Frozen("#664ADE80");
 
     private readonly CredentialStore _store = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -215,33 +205,38 @@ public partial class MainWindow : Window
     private void Render()
     {
         DateTimeOffset now = DateTimeOffset.Now;
-        GlucoseReading? reading = _snapshot?.Current;
-        bool stale = GlucoseStats.IsStale(reading, now);
-        Brush color = reading is null || stale ? Grey : StateBrush(GlucoseStats.Classify(reading.Mmol));
+        ReadingView view = ReadingView.From(_snapshot, now);
 
-        ConnectionDot.Fill = _online switch { true => Green, false => Red, null => Grey };
-        ConnectionDot.ToolTip = _online == false ? "Bez spojenia s LibreLinkUp" : null;
+        Brush dot = _online switch { true => Palette.Green, false => Palette.Red, null => Palette.Grey };
+        string? dotTip = _online == false ? "Bez spojenia s LibreLinkUp" : null;
+        foreach (Ellipse ellipse in new[] { ConnectionDot, CompactDot })
+        {
+            ellipse.Fill = dot;
+            ellipse.ToolTip = dotTip;
+        }
 
-        ValueText.Text = reading is null ? "--" : GlucoseFormat.Value(reading.Mmol);
-        ValueText.Foreground = color;
-        ArrowText.Text = reading is null || stale ? "" : GlucoseFormat.Arrow(reading.Trend);
-        ArrowText.Foreground = color;
-        DeltaText.Text = reading is null || stale ? "" : GlucoseFormat.Delta(GlucoseStats.Delta(reading, _snapshot!.History));
-        DeltaText.Foreground = color;
-        StatusText.Text = reading is null ? "NO DATA"
-            : stale ? "NO RECENT DATA"
-            : GlucoseFormat.Status(GlucoseStats.Classify(reading.Mmol));
-        StatusText.Foreground = color;
-        AgeText.Text = reading is null ? "" : GlucoseFormat.Age(now - reading.Time);
+        SetText(view.Value, view.Color, ValueText, CompactValueText);
+        SetText(view.Arrow, view.Color, ArrowText, CompactArrowText);
+        SetText(view.Delta, view.Color, DeltaText, CompactDeltaText);
+        SetText(view.Status, view.Color, StatusText, CompactStatusText);
+        AgeText.Text = view.Age;
 
         if (_settings.TaskbarMode)
         {
-            string? toolTip = reading is null ? null : $"{StatusText.Text} · {DeltaText.Text} mmol/l · {AgeText.Text}";
-            _taskbar?.Update(ValueText.Text, ArrowText.Text, color, toolTip);
+            _taskbar?.Update(view, _snapshot, now);
         }
         else if (_settings.Expanded)
         {
-            RenderExpanded(now, color);
+            RenderExpanded(now, view.Color);
+        }
+    }
+
+    private static void SetText(string text, Brush color, params TextBlock[] targets)
+    {
+        foreach (TextBlock target in targets)
+        {
+            target.Text = text;
+            target.Foreground = color;
         }
     }
 
@@ -261,96 +256,10 @@ public partial class MainWindow : Window
             SensorLeftColumn.Width = new GridLength(days, GridUnitType.Star);
         }
 
-        DrawChart(now, color);
-    }
-
-    private void DrawChart(DateTimeOffset now, Brush color)
-    {
-        ChartCanvas.Children.Clear();
-        double width = ChartCanvas.ActualWidth - ChartLabelWidth;
-        double height = ChartCanvas.ActualHeight - ChartAxisHeight;
-        if (width <= 0 || height <= 0)
-        {
-            return;
-        }
-
-        DateTimeOffset start = now - ChartSpan;
-        var points = new List<GlucoseReading>(_snapshot?.History ?? []);
-        if (_snapshot?.Current is { } current && (points.Count == 0 || current.Time > points[^1].Time))
-        {
-            points.Add(current);
-        }
-        // Keep one point from before the window so the line starts at the left edge.
-        int firstInside = points.FindIndex(p => p.Time >= start);
-        points.RemoveRange(0, firstInside < 0 ? points.Count : Math.Max(0, firstInside - 1));
-
-        // Always show the whole target range, and stretch for readings outside it.
-        double low = Math.Min(3.0, points.Count == 0 ? 3.0 : points.Min(p => p.Mmol) - 0.5);
-        double high = Math.Max(11.0, points.Count == 0 ? 11.0 : points.Max(p => p.Mmol) + 0.5);
-        double X(DateTimeOffset time) => Math.Clamp((time - start) / ChartSpan, 0, 1) * width;
-        double Y(double mmol) => (1 - (mmol - low) / (high - low)) * height;
-
-        double rangeTop = Y(GlucoseStats.DefaultHigh);
-        double rangeBottom = Y(GlucoseStats.DefaultLow);
-        var band = new Rectangle { Width = width, Height = rangeBottom - rangeTop, Fill = RangeFill };
-        Canvas.SetTop(band, rangeTop);
-        ChartCanvas.Children.Add(band);
-        foreach ((double y, double limit) in new[] { (rangeTop, GlucoseStats.DefaultHigh), (rangeBottom, GlucoseStats.DefaultLow) })
-        {
-            ChartCanvas.Children.Add(new Line
-            {
-                X1 = 0, X2 = width, Y1 = y, Y2 = y, Stroke = RangeLine, StrokeThickness = 1, StrokeDashArray = [4, 3],
-            });
-            AddLabel(limit.ToString("0.#", CultureInfo.InvariantCulture), width + 6, y - 7, alignRight: false);
-        }
-
-        // A label at each full hour, and "Teraz" at the right edge.
-        var hour = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, 0, 0, start.Offset).AddHours(1);
-        for (; hour < now - TimeSpan.FromMinutes(25); hour = hour.AddHours(1))
-        {
-            AddLabel(hour.ToString("H:mm"), X(hour), height + 3, alignRight: false);
-        }
-        AddLabel("Teraz", width, height + 3, alignRight: true);
-
-        if (points.Count == 0)
-        {
-            return;
-        }
-        var line = new Polyline { Stroke = color, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
-        foreach (GlucoseReading point in points)
-        {
-            line.Points.Add(new Point(X(point.Time), Y(point.Mmol)));
-        }
-        ChartCanvas.Children.Add(line);
-
-        Point last = line.Points[^1];
-        var dot = new Ellipse { Width = 7, Height = 7, Fill = color };
-        Canvas.SetLeft(dot, last.X - 3.5);
-        Canvas.SetTop(dot, last.Y - 3.5);
-        ChartCanvas.Children.Add(dot);
-    }
-
-    private void AddLabel(string text, double x, double y, bool alignRight)
-    {
-        var label = new TextBlock { Text = text, FontSize = 9, Foreground = Muted };
-        if (alignRight)
-        {
-            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            x -= label.DesiredSize.Width;
-        }
-        Canvas.SetLeft(label, x);
-        Canvas.SetTop(label, y);
-        ChartCanvas.Children.Add(label);
+        GlucoseChart.Draw(ChartCanvas, _snapshot, now, ChartSpan, labelEveryHours: 1, color, dots: false);
     }
 
     private void OnChartSizeChanged(object sender, SizeChangedEventArgs e) => Render();
-
-    private static Brush StateBrush(GlucoseState state) => state switch
-    {
-        GlucoseState.Low => Red,
-        GlucoseState.High => Yellow,
-        _ => Green,
-    };
 
     /// <summary>Applies the loaded settings to a window that is not shown yet.</summary>
     private void ApplySettings()
@@ -401,6 +310,8 @@ public partial class MainWindow : Window
         _settings = _settings with { Expanded = expanded };
         CheckMode();
         ExpandedPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        ExpandedTop.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        CompactTop.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         Width = (expanded ? ExpandedWidth : CompactWidth) * _settings.Scale;
     }
 
@@ -419,7 +330,7 @@ public partial class MainWindow : Window
         if (_taskbar is null)
         {
             _taskbar = new TaskbarWindow { ContextMenu = ContextMenu };
-            _taskbar.SourceInitialized += (_, _) => SetCaptureHidden(_taskbar, _settings.HideFromCapture);
+            _taskbar.SetCaptureHidden(_settings.HideFromCapture);
             _taskbar.MouseDoubleClick += (_, e) =>
             {
                 if (e.ChangedButton == MouseButton.Left)
@@ -611,10 +522,7 @@ public partial class MainWindow : Window
     {
         _settings = _settings with { HideFromCapture = HideItem.IsChecked };
         SetCaptureHidden(this, _settings.HideFromCapture);
-        if (_taskbar is not null)
-        {
-            SetCaptureHidden(_taskbar, _settings.HideFromCapture);
-        }
+        _taskbar?.SetCaptureHidden(_settings.HideFromCapture);
         SaveSettings();
     }
 
@@ -723,12 +631,5 @@ public partial class MainWindow : Window
             history.Add(new GlucoseReading(now.AddMinutes(-15 * i).AddSeconds(-42), Math.Round(Math.Clamp(mmol, 2.5, 20), 1)));
         }
         return new GlucoseSnapshot(new GlucoseReading(now.AddSeconds(-42), value, trend), history, now.AddDays(-6));
-    }
-
-    private static Brush Frozen(string hex)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        brush.Freeze();
-        return brush;
     }
 }

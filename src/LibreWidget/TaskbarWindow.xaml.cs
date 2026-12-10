@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace LibreWidget;
 
@@ -13,27 +14,100 @@ namespace LibreWidget;
 public partial class TaskbarWindow : Window
 {
     private const int Gap = 8;
+    // Distance between the reading and the chart panel that opens above it.
+    private const int ChartGap = 10;
+
+    private readonly TaskbarChartWindow _chart = new();
+    // The chart opens only when the mouse rests on the reading, not when it merely passes over it.
+    private readonly DispatcherTimer _hover = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private bool _hideFromCapture;
+    private ReadingView _view = ReadingView.From(null, DateTimeOffset.Now);
+    private GlucoseSnapshot? _snapshot;
+    private DateTimeOffset _now = DateTimeOffset.Now;
 
     public TaskbarWindow()
     {
         InitializeComponent();
-        SourceInitialized += (_, _) =>
+        // Clicking the reading or the chart must not take the keyboard away from the app the user works in.
+        SourceInitialized += (_, _) => Prepare(this);
+        _chart.SourceInitialized += (_, _) => Prepare(_chart);
+        _hover.Tick += (_, _) =>
         {
-            // Clicking the reading must not take the keyboard away from the app the user works in.
-            IntPtr handle = new WindowInteropHelper(this).Handle;
-            SetWindowLong(handle, GwlExStyle, GetWindowLong(handle, GwlExStyle) | WsExNoActivate | WsExToolWindow);
+            _hover.Stop();
+            ShowChart();
         };
+        MouseEnter += (_, _) => _hover.Start();
+        MouseLeave += (_, _) => HideChart();
+        // The menu opens where the chart would be.
+        PreviewMouseRightButtonDown += (_, _) => HideChart();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible)
+            {
+                HideChart();
+            }
+        };
+        Closed += (_, _) => _chart.Close();
     }
 
-    public void Update(string value, string arrow, Brush color, string? toolTip)
+    internal void Update(ReadingView view, GlucoseSnapshot? snapshot, DateTimeOffset now)
     {
-        ValueText.Text = value;
-        ValueText.Foreground = color;
-        ArrowText.Text = arrow;
-        ArrowText.Foreground = color;
-        ArrowText.Visibility = arrow.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ToolTip = toolTip;
+        _view = view;
+        _snapshot = snapshot;
+        _now = now;
+        ValueText.Text = view.Value;
+        ValueText.Foreground = view.Color;
+        ArrowText.Text = view.Arrow;
+        ArrowText.Foreground = view.Color;
+        ArrowText.Visibility = view.Arrow.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_chart.IsVisible)
+        {
+            _chart.Update(view, snapshot, now);
+        }
         Reposition();
+    }
+
+    /// <summary>Keeps the reading and its chart out of screen sharing, or lets them be captured again.</summary>
+    public void SetCaptureHidden(bool hidden)
+    {
+        _hideFromCapture = hidden;
+        MainWindow.SetCaptureHidden(this, hidden);
+        MainWindow.SetCaptureHidden(_chart, hidden);
+    }
+
+    private void Prepare(Window window)
+    {
+        IntPtr handle = new WindowInteropHelper(window).Handle;
+        SetWindowLong(handle, GwlExStyle, GetWindowLong(handle, GwlExStyle) | WsExNoActivate | WsExToolWindow);
+        MainWindow.SetCaptureHidden(window, _hideFromCapture);
+    }
+
+    private void ShowChart()
+    {
+        IntPtr own = new WindowInteropHelper(this).Handle;
+        if (!IsMouseOver || !GetWindowRect(own, out NativeRect reading))
+        {
+            return;
+        }
+        _chart.Update(_view, _snapshot, _now);
+        _chart.Show();
+        _chart.UpdateLayout();
+
+        IntPtr handle = new WindowInteropHelper(_chart).Handle;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetWindowRect(handle, out NativeRect panel) || !GetMonitorInfo(MonitorFromWindow(own, MonitorDefaultToNearest), ref info))
+        {
+            return;
+        }
+        (int x, int y) = TaskbarPlacement.ChartPosition(
+            Pixels(reading), panel.Right - panel.Left, panel.Bottom - panel.Top, Pixels(info.Monitor), ChartGap);
+        SetWindowPos(handle, HwndTopmost, x, y, 0, 0, SwpNoSize | SwpNoActivate | SwpShowWindow);
+    }
+
+    private void HideChart()
+    {
+        _hover.Stop();
+        _chart.Hide();
     }
 
     /// <summary>
