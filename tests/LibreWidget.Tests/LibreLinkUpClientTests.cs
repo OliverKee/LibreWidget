@@ -75,6 +75,55 @@ public class LibreLinkUpClientTests
     }
 
     [Fact]
+    public async Task Every_request_names_a_user_agent_because_the_servers_block_requests_without_one()
+    {
+        var handler = new FakeHandler().Answer(LoginOk).Answer("""{"status":0,"data":[]}""");
+
+        LibreLinkUpClient client = await LoggedIn(handler);
+        await client.GetConnectionsAsync();
+
+        Assert.All(handler.Requests, request => Assert.NotEmpty(Header(request, "user-agent")));
+    }
+
+    [Fact]
+    public async Task Login_retries_with_the_newer_client_version_the_server_asks_for()
+    {
+        var handler = new FakeHandler()
+            .Answer("""{"status":920,"data":{"minimumVersion":"4.20.0"}}""", HttpStatusCode.Forbidden)
+            .Answer(LoginOk)
+            .Answer("""{"status":0,"data":[]}""");
+
+        LibreLinkUpClient client = await LoggedIn(handler);
+        await client.GetConnectionsAsync();
+
+        Assert.Equal("4.20.0", Header(handler.Requests[1], "version"));
+        Assert.Equal("4.20.0", Header(handler.Requests[2], "version"));
+    }
+
+    [Fact]
+    public async Task A_refused_login_that_is_not_about_the_password_keeps_the_reason_of_the_server()
+    {
+        var handler = new FakeHandler().Answer("""{"status":429,"error":{"message":"locked out"}}""");
+
+        var e = await Assert.ThrowsAsync<LibreLinkUpException>(() => Client(handler).LoginAsync("me@example.com", "secret"));
+
+        Assert.Equal(LibreLinkUpError.UnexpectedResponse, e.Error);
+        Assert.Contains("locked out", e.Message);
+    }
+
+    [Fact]
+    public async Task A_data_request_the_server_refuses_is_not_read_as_empty_data()
+    {
+        var handler = new FakeHandler().Answer(LoginOk).Answer("""{"status":911,"error":{"message":"maintenance"}}""");
+        LibreLinkUpClient client = await LoggedIn(handler);
+
+        var e = await Assert.ThrowsAsync<LibreLinkUpException>(() => client.GetSnapshotAsync("p-1"));
+
+        Assert.Equal(LibreLinkUpError.UnexpectedResponse, e.Error);
+        Assert.Contains("maintenance", e.Message);
+    }
+
+    [Fact]
     public async Task Login_follows_a_redirect_to_another_region()
     {
         var handler = new FakeHandler()

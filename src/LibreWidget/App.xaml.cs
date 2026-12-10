@@ -15,7 +15,9 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        // The widget window is not built yet; exit instead of running without any UI.
-        Shutdown();
+        // "--demo low|normal|high" shows sample data without signing in.
+        int demoAt = Array.IndexOf(e.Args, "--demo");
+        string? demo = demoAt < 0 ? null : demoAt + 1 < e.Args.Length ? e.Args[demoAt + 1] : "normal";
+        new MainWindow(demo).Show();
     }
 }

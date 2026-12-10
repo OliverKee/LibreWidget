@@ -40,7 +40,11 @@ public sealed class LibreLinkUpClient
     private const int UnitsMmol = 0;
 
     private readonly HttpClient _http;
+    private const int StatusWrongCredentials = 2;
+    private const int StatusVersionTooOld = 920;
+
     private string _baseUrl = DefaultBaseUrl;
+    private string _version = ClientVersion;
     private string? _token;
     private string? _accountIdHash;
 
@@ -59,11 +63,18 @@ public sealed class LibreLinkUpClient
         _token = null;
         _accountIdHash = null;
 
-        // The first answer may only say which regional server holds the account.
-        for (int attempt = 0; attempt < 2; attempt++)
+        // The first answers may only name the regional server of the account, or a newer client version to claim.
+        for (int attempt = 0; attempt < 4; attempt++)
         {
             using JsonDocument doc = await SendAsync(HttpMethod.Post, "/llu/auth/login", new { email, password }, ct);
             JsonElement? data = Child(doc.RootElement, "data");
+            int? status = (int?)Number(Child(doc.RootElement, "status"));
+
+            if (status == StatusVersionTooOld && Text(Child(data, "minimumVersion")) is { Length: > 0 } minimum && minimum != _version)
+            {
+                _version = minimum;
+                continue;
+            }
 
             if (Child(data, "redirect") is { ValueKind: JsonValueKind.True } && Text(Child(data, "region")) is { Length: > 0 } region)
             {
@@ -79,9 +90,14 @@ public sealed class LibreLinkUpClient
 
             string? token = Text(Child(Child(data, "authTicket"), "token"));
             string? userId = Text(Child(Child(data, "user"), "id"));
-            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(userId))
+            if (status == StatusWrongCredentials)
             {
                 throw new LibreLinkUpException(LibreLinkUpError.InvalidCredentials, "Wrong e-mail or password.");
+            }
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(userId))
+            {
+                string detail = Text(Child(Child(doc.RootElement, "error"), "message")) ?? $"status {status}";
+                throw new LibreLinkUpException(LibreLinkUpError.UnexpectedResponse, "LibreLinkUp refused the sign-in: " + detail);
             }
 
             _token = token;
@@ -163,21 +179,31 @@ public sealed class LibreLinkUpClient
         return new GlucoseReading(new DateTimeOffset(utc, TimeSpan.Zero), mmol.Value, trend);
     }
 
-    private Task<JsonDocument> SendAuthorizedAsync(string path, CancellationToken ct)
+    private async Task<JsonDocument> SendAuthorizedAsync(string path, CancellationToken ct)
     {
         if (_token is null)
         {
             throw new LibreLinkUpException(LibreLinkUpError.Unauthorized, "Not signed in.");
         }
-        return SendAsync(HttpMethod.Get, path, body: null, ct);
+        JsonDocument doc = await SendAsync(HttpMethod.Get, path, body: null, ct);
+        if ((int?)Number(Child(doc.RootElement, "status")) is not 0)
+        {
+            string detail = Text(Child(Child(doc.RootElement, "error"), "message")) ?? doc.RootElement.GetRawText();
+            doc.Dispose();
+            throw new LibreLinkUpException(LibreLinkUpError.UnexpectedResponse, "LibreLinkUp refused the request: " + detail);
+        }
+        return doc;
     }
 
     private async Task<JsonDocument> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, _baseUrl + path);
         request.Headers.TryAddWithoutValidation("product", "llu.android");
-        request.Headers.TryAddWithoutValidation("version", ClientVersion);
+        request.Headers.TryAddWithoutValidation("version", _version);
         request.Headers.TryAddWithoutValidation("cache-control", "no-cache");
+        request.Headers.TryAddWithoutValidation("accept", "application/json");
+        // The servers sit behind a filter that turns away requests without a User-Agent.
+        request.Headers.TryAddWithoutValidation("user-agent", "Mozilla/5.0");
         if (_token is not null)
         {
             request.Headers.TryAddWithoutValidation("authorization", "Bearer " + _token);
@@ -201,16 +227,29 @@ public sealed class LibreLinkUpClient
             _token = null;
             throw new LibreLinkUpException(LibreLinkUpError.Unauthorized, "The session expired; sign in again.");
         }
-        response.EnsureSuccessStatusCode();
 
+        string text = await response.Content.ReadAsStringAsync(ct);
+        JsonDocument? doc = null;
         try
         {
-            return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            doc = JsonDocument.Parse(text);
         }
-        catch (JsonException e)
+        catch (JsonException e) when (response.IsSuccessStatusCode)
         {
             throw new LibreLinkUpException(LibreLinkUpError.UnexpectedResponse, "LibreLinkUp sent an unreadable answer: " + e.Message);
         }
+        catch (JsonException)
+        {
+            // Not an answer of the API itself; reported as a failed request below.
+        }
+
+        // The API also explains some refusals (such as a client version that is too old) in an error response.
+        if (!response.IsSuccessStatusCode && Child(doc?.RootElement, "status") is null)
+        {
+            doc?.Dispose();
+            throw new HttpRequestException($"LibreLinkUp answered with HTTP {(int)response.StatusCode}.", null, response.StatusCode);
+        }
+        return doc!;
     }
 
     private static JsonElement? Child(JsonElement? parent, string name) =>
