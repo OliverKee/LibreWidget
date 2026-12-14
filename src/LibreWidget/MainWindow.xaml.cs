@@ -66,8 +66,13 @@ public partial class MainWindow : Window
             {
                 SnapToNearestCorner();
             }
+            else
+            {
+                BringBackOnScreen();
+            }
             _resizing = false;
         };
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SizeChanged += OnSizeChanged;
         // Start once the widget is on screen, so the sign-in window opens above a visible widget.
         ContentRendered += (_, _) =>
@@ -85,6 +90,8 @@ public partial class MainWindow : Window
         };
         Closing += (_, _) =>
         {
+            // A static event: it would keep the window alive otherwise.
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SaveSettings();
             _taskbar?.Close();
         };
@@ -467,6 +474,23 @@ public partial class MainWindow : Window
             SnapToCorner(CornerPlacement.Nearest(window, work));
         }
     }
+
+    /// <summary>
+    /// Puts a card that is out of sight into the nearest corner of the nearest screen. Free placement keeps the card
+    /// where it was dropped, which may be on a monitor that is gone or beyond a resolution that got smaller.
+    /// </summary>
+    private void BringBackOnScreen()
+    {
+        if (TryGetScreenRects(out _, out PixelRect window, out PixelRect work) && !CornerPlacement.IsOnScreen(window, work))
+        {
+            SnapToCorner(CornerPlacement.Nearest(window, work));
+            SaveSettings();
+        }
+    }
+
+    // May arrive on another thread, and before Windows has finished moving the windows around.
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(BringBackOnScreen, DispatcherPriority.ApplicationIdle);
 
     // The card changes height when the sensor row comes and goes. Near a bottom corner it grows upwards, so a card
     // sitting in that corner stays on screen.
