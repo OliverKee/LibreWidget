@@ -85,6 +85,29 @@ public class CornerPlacementTests
         }
     }
 
+    [Theory]
+    [InlineData(16, 16, true)]
+    [InlineData(1900, 1000, true)]
+    // Hanging over an edge by less than half is still a place the user may have chosen.
+    [InlineData(-30, 500, true)]
+    [InlineData(1000, 1060, true)]
+    [InlineData(-50, 500, false)]
+    [InlineData(1000, 1070, false)]
+    // Left behind by a monitor that is no longer connected.
+    [InlineData(-74, 1131, false)]
+    [InlineData(3000, 200, false)]
+    public void On_screen_means_the_window_centre_is_inside_the_work_area(int left, int top, bool expected)
+    {
+        Assert.Equal(expected, CornerPlacement.IsOnScreen(At(left, top), Primary));
+    }
+
+    [Fact]
+    public void On_screen_works_on_a_screen_with_negative_coordinates()
+    {
+        Assert.True(CornerPlacement.IsOnScreen(At(-900, 2000), Secondary));
+        Assert.False(CornerPlacement.IsOnScreen(At(-900, 2000), Primary));
+    }
+
     [Fact]
     public void Placing_a_window_in_a_corner_makes_that_corner_the_nearest()
     {

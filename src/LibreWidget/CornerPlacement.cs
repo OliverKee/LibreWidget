@@ -33,6 +33,18 @@ public static class CornerPlacement
         };
     }
 
+    /// <summary>
+    /// Whether the centre of <paramref name="window"/> lies inside <paramref name="work"/>. A window that fails this
+    /// is mostly or wholly out of sight, as after the monitor it was on has been disconnected.
+    /// </summary>
+    public static bool IsOnScreen(PixelRect window, PixelRect work)
+    {
+        // Doubled coordinates, as in Nearest.
+        int x = window.Left + window.Right;
+        int y = window.Top + window.Bottom;
+        return x >= 2 * work.Left && x <= 2 * work.Right && y >= 2 * work.Top && y <= 2 * work.Bottom;
+    }
+
     public static bool IsBottom(ScreenCorner corner) => corner is ScreenCorner.BottomLeft or ScreenCorner.BottomRight;
 
     /// <summary>
