@@ -23,6 +23,8 @@ The screenshots show sample data. The taskbar reading is drawn here on a plain d
 
 The card and the taskbar reading can be shown together or each on its own.
 
+There is also a widget for the iPhone home and lock screen; see [ios/README.md](ios/README.md).
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit
