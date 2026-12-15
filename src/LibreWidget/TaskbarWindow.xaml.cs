@@ -129,6 +129,13 @@ public partial class TaskbarWindow : Window
             return;
         }
 
+        // Windows lifts the taskbar above every ordinary window while Start or Search is open. A window the taskbar
+        // owns goes up with it and stays in front of it; a merely topmost one gets covered.
+        if (GetOwner(handle) != taskbar)
+        {
+            SetOwner(handle, taskbar);
+        }
+
         UpdateLayout();
         if (!GetWindowRect(handle, out NativeRect own))
         {
@@ -161,6 +168,22 @@ public partial class TaskbarWindow : Window
 
     private static PixelRect Pixels(NativeRect rect) => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
+    private static IntPtr GetOwner(IntPtr window) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr(window, GwlOwner) : new IntPtr(GetWindowLong(window, GwlOwner));
+
+    private static void SetOwner(IntPtr window, IntPtr owner)
+    {
+        if (IntPtr.Size == 8)
+        {
+            SetWindowLongPtr(window, GwlOwner, owner);
+        }
+        else
+        {
+            SetWindowLong(window, GwlOwner, owner.ToInt32());
+        }
+    }
+
+    private const int GwlOwner = -8;
     private const int GwlExStyle = -20;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
@@ -221,4 +244,10 @@ public partial class TaskbarWindow : Window
 
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr window, int index, int value);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
 }
