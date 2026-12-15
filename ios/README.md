@@ -24,7 +24,7 @@ For the lock screen, add a Scriptable widget there the same way.
 | Large | The same with a chart of the last 12 hours, minimum, maximum and the shares below, in and above range |
 | Lock screen, circular | Value and trend arrow |
 | Lock screen, rectangular | Value, arrow, change, state and time |
-| Lock screen, inline | Value, arrow, change and time |
+| Lock screen, inline | After the date: `\| 7,7 mmol/l →`; the time of the reading is added once it is out of date |
 
 Colours are the ones of the Windows widget: green in range (3.9–10.0 mmol/l), red below, yellow above, grey when out of date. The dot in the corner turns red when LibreLinkUp could not be reached; the widget then shows the last reading it has, with its time.
 

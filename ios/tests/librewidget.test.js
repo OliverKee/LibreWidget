@@ -183,7 +183,16 @@ test("every widget size renders the sample data", async () => {
     for (const [kind, value] of [["normal", "6.8"], ["low", "3.5"], ["high", "14.2"]]) {
       texts.length = 0;
       await api.loadWidget(family, "demo " + kind, NOW);
-      assert.ok(texts.some((t) => t.startsWith(value)), family + " " + kind + ": " + texts.join("|"));
+      assert.ok(texts.some((t) => t.startsWith(value) || t.startsWith("| " + value.replace(".", ","))), family + " " + kind + ": " + texts.join("|"));
     }
   }
+});
+
+test("the reading next to the date is set apart from it and shows its time only when old", async () => {
+  const { api, texts } = await load();
+  await api.loadWidget("accessoryInline", "demo normal", NOW);
+  assert.deepStrictEqual(texts, ["| 6,8 mmol/l →"]);
+  texts.length = 0;
+  api.buildWidget("accessoryInline", { current: { time: NOW - 30 * 60000, mmol: 7.7, trend: 3 }, history: [] }, NOW, true);
+  assert.match(texts[0], /^\| 7,7 mmol\/l \(\d\d:\d\d\)$/);
 });

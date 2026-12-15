@@ -456,7 +456,10 @@ function buildWidget(family, snapshot, now, online) {
 
   // Lock screen widgets are drawn in one tint, so they carry texts only.
   if (family === "accessoryInline") {
-    widget.addText([view.value, view.arrow, view.delta, view.clock ? "(" + view.clock + ")" : ""].filter(Boolean).join(" "));
+    // iOS prints this right after the date, so it starts with a separator and names the unit to keep the two apart.
+    // The time is left out while the reading is fresh; an old reading carries it, as nothing else marks it here.
+    const value = snapshot.current ? view.value.replace(".", ",") + " mmol/l" : view.value;
+    widget.addText(["|", value, view.arrow, view.stale && view.clock ? "(" + view.clock + ")" : ""].filter(Boolean).join(" "));
     return widget;
   }
   if (family === "accessoryCircular") {
